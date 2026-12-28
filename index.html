@@ -246,7 +246,7 @@ class Net{
       let c;try{c=mqtt.connect(u,{reconnectPeriod:3000,connectTimeout:10000,keepalive:30,queueQoSZero:false})}catch(e){continue}
       this.cs.push(c);
       c.on('connect',()=>{c.subscribe(subs.map(s=>this.base+s),{qos:1});onChange(true);onUp(c)});
-      for(const ev of['close','offline'])c.on(ev,()=>onChange(this.up));
+      for(const ev of['close','offline'])c.on(ev,()=>{if(!this.done)onChange(this.up)}); // 閉じた部屋の切断は表示に出さない
       c.on('error',()=>{});
       c.on('message',async(t,m,pk)=>{
         if(!m.length)return;
@@ -262,7 +262,7 @@ class Net{
       const a=new Uint8Array(12+d.length);a.set(iv);a.set(d,12);s=b64(a)}
     for(const c of only?[only]:this.cs)if(c.connected)c.publish(this.base+t,s,{qos:1,retain:!!retain});
   }
-  close(){this.cs.forEach(c=>c.end())}
+  close(){this.done=true;this.cs.forEach(c=>c.end())}
 }
 async function awake(){try{await navigator.wakeLock.request('screen')}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)awake()});
