@@ -88,6 +88,13 @@ dialog button:not(.main):hover{background:#dccb9b}
 .time i{display:block;height:100%;background:var(--gold);transform-origin:left}
 .mvp{background:var(--gold);color:var(--ink);padding:.3em 1em;border-radius:4px;font-size:clamp(1rem,1.8vw,1.5rem)}
 
+.ind{list-style:none;padding:0;display:grid;grid-auto-flow:column;grid-template-columns:repeat(var(--k),minmax(0,1fr));grid-template-rows:repeat(var(--rows),auto);gap:min(8px,.8vh) 20px;font-size:clamp(.9rem,min(1.45vw,2.5vh),1.6rem);width:100%}
+.ind li{display:grid;grid-template-columns:2.8em 1.7em minmax(0,1fr) auto;gap:.5em;align-items:center;background:var(--wall2);border-radius:4px;padding:.15em .6em;line-height:1.5}
+.ind i{font-style:normal;font-weight:800;text-align:center;background:var(--c);color:var(--ink);border-radius:3px;line-height:1.4}
+.ind b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ind .first{background:var(--gold);color:var(--ink)}
+@media(max-width:860px){.ind{grid-auto-flow:row;grid-template-columns:1fr;grid-template-rows:none}}
+
 /* スマホ */
 #phone{min-height:100dvh;display:flex;flex-direction:column;padding:max(16px,env(safe-area-inset-top)) 20px max(20px,env(safe-area-inset-bottom));max-width:560px;margin:0 auto;gap:16px}
 #ptop{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:15px;min-height:2em}
@@ -170,9 +177,9 @@ const TEAMS=['#f0604a','#5aa5ee','#7cc44a','#f2c230','#b08af0','#f59240','#f58fb
 const PTS=[10,7,5,3,2,1,1,1];
 const LEAD=4; // スタートまでの秒数
 const GAMES={
-  major:{n:'多数派はどっち',s:'読み',dur:20,rule:'2択のうち、会場で「多く選ばれそうな方」を予想。人数に関係なく全チーム同じ重みで集計し、多数派に入った人の割合で勝負。相談OK。'},
+  major:{n:'多数派はどっち',s:'読み',dur:15,rule:'2択のうち、会場で「多く選ばれそうな方」を予想。人数に関係なく全チーム同じ重みで集計し、多数派に入った人の割合で勝負。相談OK。'},
   match:{n:'心をひとつに',s:'絆',dur:15,rule:'お題を見て、チームのみんなが選びそうなものを選択。答えのそろい具合で勝負。相談は禁止。'},
-  stop:{n:'十秒ぴったり',s:'集中',dur:20,rule:'スタートから10秒と思ったところでストップ。時計は3秒で消えます。10秒との差の平均で勝負。'},
+  stop:{n:'十秒ぴったり',s:'集中',dur:15,rule:'スタートから10秒と思ったところでストップ。時計は3秒で消えます。10秒との差の平均で勝負。'},
   quiz:{n:'早押しクイズ',s:'知識',dur:15,rule:'4択クイズ。1人あたりの正解と早さで勝負。人数で差が出ないように、相談は禁止。'}
 };
 const DEFAULT_Q={
@@ -393,9 +400,14 @@ function host(){
     clearInterval(timer);clearTimeout(finT);finT=0;botT.forEach(clearTimeout);botT=[];
     if(S.ph!=='play')return;
     const T=used().map((_,i)=>{const ms=mem(i);return{size:ms.length,rs:ms.map(([id])=>ans[id]).filter(Boolean)}});
-    S.res={...grade(S.g,S.cur,T,S.x2),mvp:mvp()};
+    S.res={...grade(S.g,S.cur,T,S.x2),mvp:mvp(),ind:S.g==='stop'?personal():null};
     S.res.pts.forEach((p,i)=>S.sc[i]+=p);
     S.ph='result';sfx.win();pub();render();
+  }
+  // 十秒ぴったりの個人記録（10秒に近い順。止めなかった人は最後）
+  function personal(){
+    const a=P().map(([id,p])=>({n:p.n,t:p.t,v:ans[id]?Number(ans[id].v.toFixed(2)):null})),d=x=>x.v===null?99:Math.round(Math.abs(x.v-10)*100)/100;
+    return a.sort((x,y)=>d(x)-d(y)).map(x=>({...x,rk:x.v===null?0:1+a.filter(y=>d(y)<d(x)).length}));
   }
   function mvp(){
     const a=Object.entries(ans).filter(([id])=>S.players[id]).map(([id,r])=>({n:S.players[id].n,...r}));
@@ -474,13 +486,21 @@ function host(){
     $('main').innerHTML=h+`<div class="foot"><button id="ab">中止</button>${wait?'':`<button id="cl">締め切る</button>`}</div>`;
     on({cl:finish,ab:()=>{clearInterval(timer);botT.forEach(clearTimeout);botT=[];clearTimeout(finT);finT=0;S.ph='intro';pub();render()}});
   }
+  function rPersonal(){
+    const L=S.res.ind,cols=L.length>30?4:L.length>12?3:L.length>6?2:1;
+    $('main').innerHTML=`<h2 class="big" style="text-align:center;font-size:clamp(1.5rem,3vw,2.6rem)">十秒ぴったり 全員の記録</h2>
+      <ol class="ind" style="--k:${cols};--rows:${Math.ceil(L.length/cols)}">${L.map(x=>`<li class="${x.rk===1?'first':''}" style="--c:${TEAMS[x.t][1]}"><span class="num">${x.rk?x.rk+'位':'―'}</span><i title="${TEAMS[x.t][0]}">${x.t+1}</i><b>${esc(x.n)}</b><span class="num">${x.v===null?'記録なし':x.v.toFixed(2)+'秒'}</span></li>`).join('')}</ol>
+      <div class="foot"><button class="main" id="tr">チームの結果に戻る</button></div>`;
+    on({tr:()=>{S.res.show=false;save();render()}});focusMain();
+  }
   function rResult(){
+    if(S.res.ind&&S.res.show)return rPersonal();
     const R=S.res,c=S.cur,ord=used().map((_,i)=>i).sort((a,b)=>R.rk[a]-R.rk[b]);
     $('main').innerHTML=`<div class="center" style="margin:0;gap:14px"><h2 class="${c.q?'q':''}" style="font-size:clamp(1.5rem,3vw,2.6rem)">${c.q?esc(c.q):GAMES[S.g].n+' 結果'}</h2>
       ${c.o?`<div class="opts" style="gap:10px">${c.o.map((o,i)=>`<div class="opt ${R.win.includes(i)?'hit':R.win.length?'miss':''}" style="font-size:clamp(1.1rem,2vw,1.7rem);padding:10px 18px"><b>${ABC[i]}</b><span>${esc(o)}</span><span class="num">${R.pct?Math.round(R.pct[i]*100)+'%':R.cnt[i]+'人'}</span></div>`).join('')}</div>`:''}${R.mvp?`<p class="mvp">${esc(R.mvp)}</p>`:''}</div>
       <div class="sb res">${ord.map(i=>`<div class="r"><span class="v num">${R.rk[i]}位</span>${tag(i)}<span class="lb">${esc(R.lb[i])}</span><span class="v num">+${R.pts[i]}点</span></div>`).join('')}</div>
-      <div class="foot"><button id="un">この結果を取り消す</button><button id="bk">メニュー（合計を見る）</button><button class="main" id="nx">${c.q?'次の問題へ':'もう1回'}</button></div>`;
-    on({bk:toMenu,nx:()=>open(S.g),un:async()=>{if(await ask('この回の得点を取り消しますか？','取り消す')){R.pts.forEach((p,i)=>S.sc[i]-=p);S.ph='intro';pub();render()}}});focusMain();
+      <div class="foot"><button id="un">この結果を取り消す</button>${R.ind?'<button id="ps">全員の記録を見る</button>':''}<button id="bk">メニュー（合計を見る）</button><button class="main" id="nx">${c.q?'次の問題へ':'もう1回'}</button></div>`;
+    on({ps:()=>{R.show=true;save();render()},bk:toMenu,nx:()=>open(S.g),un:async()=>{if(await ask('この回の得点を取り消しますか？','取り消す')){R.pts.forEach((p,i)=>S.sc[i]-=p);S.ph='intro';pub();render()}}});focusMain();
   }
   let revT=0;
   function rFinal(){
