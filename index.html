@@ -170,10 +170,10 @@ const TEAMS=[['すき焼き','#f0604a'],['さば','#5aa5ee'],['枝豆','#7cc44a'
 const PTS=[10,7,5,3,2,1,1,1];
 const LEAD=4; // スタートまでの秒数
 const GAMES={
-  major:{n:'多数派はどっち',s:'読み',dur:20,rule:'2択のうち、会場で「多く選ばれそうな方」を予想。多数派に入った人の割合で勝負。相談OK。'},
-  match:{n:'心をひとつに',s:'絆',dur:15,rule:'お題を見て、チームのみんなが選びそうなものを選択。答えがそろった割合で勝負。相談は禁止。'},
+  major:{n:'多数派はどっち',s:'読み',dur:20,rule:'2択のうち、会場で「多く選ばれそうな方」を予想。人数に関係なく全チーム同じ重みで集計し、多数派に入った人の割合で勝負。相談OK。'},
+  match:{n:'心をひとつに',s:'絆',dur:15,rule:'お題を見て、チームのみんなが選びそうなものを選択。答えのそろい具合で勝負。相談は禁止。'},
   stop:{n:'十秒ぴったり',s:'集中',dur:20,rule:'スタートから10秒と思ったところでストップ。時計は3秒で消えます。10秒との差の平均で勝負。'},
-  quiz:{n:'早押しクイズ',s:'知識',dur:15,rule:'4択クイズ。正解した人が多く、しかも早いチームが高得点。相談OK。'}
+  quiz:{n:'早押しクイズ',s:'知識',dur:15,rule:'4択クイズ。1人あたりの正解と早さで勝負。人数で差が出ないように、相談は禁止。'}
 };
 const DEFAULT_Q={
 major:`鍋のしめは？ | 雑炊 | うどん・ラーメン
@@ -212,6 +212,44 @@ function parseLine(g,line){
   return o.length>=2&&o.length<=4&&Number.isInteger(a)&&a>=1&&a<=o.length?{q:p[0],o,a:a-1}:null;
 }
 const lines=t=>t.split(/\r?\n/).filter(l=>l.trim());
+
+/* ---------- 採点 ----------
+   T は [{size:チームの人数, rs:[{v,ms}…回答]}]。人数の差で有利・不利が出ないようにする
+   ・平均や割合で比べる。回答者が半分未満のときだけ、足りない分を最低点として数える
+   ・多数派は1人1票ではなく、全チーム同じ重みで決める
+   ・そろい具合は「2人選んだとき答えが同じ確率」で比べる（単純な割合だと人数で偏る）
+   ・回答すれば、成績が0でも最低1点 */
+function grade(g,c,T,x2){
+  const n=T.map(t=>Math.max(t.rs.length,Math.floor(t.size/2),1)),of=(t,k)=>t.rs.filter(r=>r.v===k).length;
+  const cnt=c.o?c.o.map((_,k)=>T.reduce((a,t)=>a+of(t,k),0)):null;
+  let pct=null,win=[];
+  if(g==='quiz')win=[c.a];
+  if(g==='major'){
+    const A=T.filter(t=>t.rs.length);
+    pct=c.o.map((_,k)=>A.length?A.reduce((a,t)=>a+of(t,k)/t.rs.length,0)/A.length:0);
+    const mx=Math.max(...pct);if(mx>0)win=pct.map((p,k)=>mx-p<1e-9?k:-1).filter(k=>k>=0);
+  }
+  const R=T.map((t,i)=>{
+    if(!t.size)return{m:null,lb:'メンバーなし'};
+    if(!t.rs.length)return{m:0,none:true,lb:'回答なし'};
+    const sum=f=>t.rs.reduce((a,r)=>a+f(r),0);
+    if(g==='stop'){const x=(sum(r=>Math.min(5,Math.abs(r.v-10)))+(n[i]-t.rs.length)*5)/n[i];return{m:5-x,lb:`平均 ${x.toFixed(2)}秒差`}}
+    if(g==='major'){const x=sum(r=>win.includes(r.v)?1:0)/n[i];return{m:x,lb:`多数派 ${Math.round(x*100)}%`}}
+    if(g==='match'){
+      if(t.size===1)return{solo:true,lb:'1人なので平均扱い'};
+      const N=Math.max(n[i],2),k=c.o.map((_,j)=>of(t,j)),top=Math.max(...k),x=k.reduce((a,v)=>a+v*(v-1),0)/(N*(N-1));
+      if(t.size===2&&t.rs.length===2&&!x)return{m:0,min:3,lb:'そろわず（2人チームは最低3点）'}; // 2人だと0%か100%しかなく、割れやすい
+      return{m:x,lb:`そろい度 ${Math.round(x*100)}%（${c.o[k.indexOf(top)]} ${top}/${t.size}人）`};
+    }
+    const ok=t.rs.filter(r=>r.v===c.a);
+    return{m:ok.reduce((a,r)=>a+500+500*(1-r.ms/(c.dur*1000)),0)/n[i],lb:`正解 ${ok.length} / ${t.size}人`};
+  });
+  // 1人のチームは「そろう」ことができないので、ほかのチームの平均と同じ成績にする
+  const o=R.filter(r=>r.m!==null&&!r.solo&&!r.none);
+  for(const r of R)if(r.solo)r.m=o.length?o.reduce((a,x)=>a+x.m,0)/o.length:1;
+  const m=R.map(r=>r.m===null?-2:r.none?-1:Math.round(r.m*1000)),rk=m.map(x=>1+m.filter(y=>y>x).length);
+  return{win,cnt,pct,rk,lb:R.map(r=>r.lb),pts:m.map((x,i)=>(x>0?PTS[rk[i]-1]:x===0?R[i].min||1:0)*(x2?2:1))};
+}
 
 /* ---------- 音・紙吹雪 ---------- */
 let ac,soundOn=true;
@@ -348,27 +386,12 @@ function host(){
     if($('an'))$('an').textContent=`${Object.keys(ans).length} / ${P().length}人`;
     if(left<-1.8)finish(); // 通信の遅れを待ってから締め切る
   }
-  // チームの成績。回答者が半分未満なら、足りない分は最低点として平均する
-  function metric(i){
-    const ms=mem(i),rs=ms.map(([id])=>ans[id]).filter(Boolean),need=Math.max(rs.length,Math.ceil(ms.length/2)),c=S.cur;
-    if(!ms.length)return{m:null,lb:'メンバーなし'};
-    if(!rs.length)return{m:0,lb:'回答なし'};
-    const sum=f=>rs.reduce((a,r)=>a+f(r),0);
-    if(S.g==='stop'){const x=(sum(r=>Math.min(5,Math.abs(r.v-10)))+(need-rs.length)*5)/need;return{m:5-x,lb:`平均 ${x.toFixed(2)}秒差`}}
-    if(S.g==='major'){const x=sum(r=>S.win.includes(r.v)?1:0)/need;return{m:x,lb:`多数派 ${Math.round(x*100)}%`}}
-    if(S.g==='match'){const n=c.o.map((_,k)=>rs.filter(r=>r.v===k).length),t=Math.max(...n),x=t/Math.max(need,2);return{m:x,lb:`「${c.o[n.indexOf(t)]}」で ${Math.round(x*100)}% 一致`}}
-    const ok=rs.filter(r=>r.v===c.a);
-    return{m:ok.reduce((a,r)=>a+500+500*(1-r.ms/(c.dur*1000)),0)/need,lb:`正解 ${ok.length} / ${ms.length}人`};
-  }
   function finish(){
     clearInterval(timer);clearTimeout(finT);finT=0;botT.forEach(clearTimeout);botT=[];
     if(S.ph!=='play')return;
-    const c=S.cur,cnt=c.o?c.o.map((_,k)=>Object.values(ans).filter(a=>a.v===k).length):null;
-    S.win=S.g==='quiz'?[c.a]:S.g==='major'&&Math.max(...cnt)?cnt.map((n,k)=>n===Math.max(...cnt)?k:-1).filter(k=>k>=0):[];
-    const R=used().map((_,i)=>metric(i)),m=R.map(r=>r.m===null?-1:Math.round(r.m*1000));
-    const rk=m.map(x=>1+m.filter(y=>y>x).length),pts=m.map((x,i)=>x>0?PTS[rk[i]-1]*(S.x2?2:1):0);
-    pts.forEach((p,i)=>S.sc[i]+=p);
-    S.res={lb:R.map(r=>r.lb),rk,pts,cnt,win:S.win,mvp:mvp()};
+    const T=used().map((_,i)=>{const ms=mem(i);return{size:ms.length,rs:ms.map(([id])=>ans[id]).filter(Boolean)}});
+    S.res={...grade(S.g,S.cur,T,S.x2),mvp:mvp()};
+    S.res.pts.forEach((p,i)=>S.sc[i]+=p);
     S.ph='result';sfx.win();pub();render();
   }
   function mvp(){
@@ -451,7 +474,7 @@ function host(){
   function rResult(){
     const R=S.res,c=S.cur,ord=used().map((_,i)=>i).sort((a,b)=>R.rk[a]-R.rk[b]);
     $('main').innerHTML=`<div class="center" style="margin:0;gap:14px"><h2 class="${c.q?'q':''}" style="font-size:clamp(1.5rem,3vw,2.6rem)">${c.q?esc(c.q):GAMES[S.g].n+' 結果'}</h2>
-      ${c.o?`<div class="opts" style="gap:10px">${c.o.map((o,i)=>`<div class="opt ${R.win.includes(i)?'hit':R.win.length?'miss':''}" style="font-size:clamp(1.1rem,2vw,1.7rem);padding:10px 18px"><b>${ABC[i]}</b><span>${esc(o)}</span><span class="num">${R.cnt[i]}人</span></div>`).join('')}</div>`:''}${R.mvp?`<p class="mvp">${esc(R.mvp)}</p>`:''}</div>
+      ${c.o?`<div class="opts" style="gap:10px">${c.o.map((o,i)=>`<div class="opt ${R.win.includes(i)?'hit':R.win.length?'miss':''}" style="font-size:clamp(1.1rem,2vw,1.7rem);padding:10px 18px"><b>${ABC[i]}</b><span>${esc(o)}</span><span class="num">${R.pct?Math.round(R.pct[i]*100)+'%':R.cnt[i]+'人'}</span></div>`).join('')}</div>`:''}${R.mvp?`<p class="mvp">${esc(R.mvp)}</p>`:''}</div>
       <div class="sb res">${ord.map(i=>`<div class="r"><span class="v num">${R.rk[i]}位</span>${tag(i)}<span class="lb">${esc(R.lb[i])}</span><span class="v num">+${R.pts[i]}点</span></div>`).join('')}</div>
       <div class="foot"><button id="un">この結果を取り消す</button><button id="bk">メニュー（合計を見る）</button><button class="main" id="nx">${c.q?'次の問題へ':'もう1回'}</button></div>`;
     on({bk:toMenu,nx:()=>open(S.g),un:async()=>{if(await ask('この回の得点を取り消しますか？','取り消す')){R.pts.forEach((p,i)=>S.sc[i]-=p);S.ph='intro';pub();render()}}});focusMain();
@@ -580,7 +603,7 @@ function phone(){
         const f=()=>{if(live&&me.v===null)done(clamp(el(),0,s.dur))};
         $('hit').addEventListener('pointerdown',e=>{e.preventDefault();f()});$('hit').addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();f()}});
       }else{
-        M.innerHTML=`<h1 class="q" style="font-size:1.6rem">${esc(s.q)}</h1><div class="time"><i id="tb"></i></div><div class="po">${s.o.map((o,i)=>`<button data-o="${i}"><b>${ABC[i]}</b>${esc(o)}</button>`).join('')}</div><p id="msg">${g==='match'?'相談は禁止！':g==='major'?'多そうな方を予想':'早いほど高得点'}</p>`;
+        M.innerHTML=`<h1 class="q" style="font-size:1.6rem">${esc(s.q)}</h1><div class="time"><i id="tb"></i></div><div class="po">${s.o.map((o,i)=>`<button data-o="${i}"><b>${ABC[i]}</b>${esc(o)}</button>`).join('')}</div><p id="msg">${g==='match'?'相談は禁止！':g==='major'?'多そうな方を予想':'相談は禁止！早いほど高得点'}</p>`;
         const bs=[...M.querySelectorAll('[data-o]')],lock=()=>{bs.forEach((b,i)=>{b.disabled=true;b.classList.toggle('sel',i===me.v)});$('msg').textContent='送りました。結果を待ちましょう'};
         bs.forEach((b,i)=>b.onclick=()=>{if(!live||me.v!==null)return;me.v=i;save();say({v:i,ms:Math.round(el()*1000)});lock()});
         if(me.v!==null)lock();
