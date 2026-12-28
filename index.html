@@ -166,7 +166,7 @@ const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const ABC='ABCD';
 
 /* ---------- チームと種目 ---------- */
-const TEAMS=[['すき焼き','#f0604a'],['さば','#5aa5ee'],['枝豆','#7cc44a'],['だし巻き','#f2c230'],['なす','#b08af0'],['かに','#f59240'],['明太子','#f58fb0'],['豆腐','#f4f1e8']];
+const TEAMS=['#f0604a','#5aa5ee','#7cc44a','#f2c230','#b08af0','#f59240','#f58fb0','#f4f1e8'].map((c,i)=>['チーム'+(i+1),c]);
 const PTS=[10,7,5,3,2,1,1,1];
 const LEAD=4; // スタートまでの秒数
 const GAMES={
@@ -312,8 +312,8 @@ if(ROOM!==null)phone();else host();
 /* ==================== 司会（投影する画面） ==================== */
 function host(){
   $('host').hidden=false;
-  const KEY='nenkai-ice-host-v2';
-  const blank=()=>({room:rid(9),key:rid(16),nt:6,pick:false,players:{},gone:{},sc:Array(8).fill(0),ph:'lobby',g:null,r:0,qi:{},x2:false,res:null,cur:null,shown:false});
+  const KEY='nenkai-ice-host-v3';
+  const blank=()=>({room:rid(9),key:rid(16),nt:6,pick:true,players:{},gone:{},sc:Array(8).fill(0),ph:'lobby',g:null,r:0,qi:{},x2:false,res:null,cur:null,shown:false});
   let S=Object.assign(blank(),{qs:{...DEFAULT_Q},sound:true,url:''},load(KEY)||{});
   if(S.ph==='play')S.ph='intro';if(['intro','result'].includes(S.ph)&&!GAMES[S.g])S.ph='menu'; // 途中で読み込み直したら、その回は最初から
   soundOn=S.sound;
@@ -346,10 +346,13 @@ function host(){
     if(k==='p'){
       if(typeof d.n!=='string'||!d.n.trim()||typeof d.j!=='number'||d.j<=(S.gone[id]||0))return;
       const n=d.n.trim().slice(0,12),old=S.players[id];
-      if(old){if(old.n===n)return;old.n=n}
+      const w=S.pick&&Number.isInteger(d.w)&&d.w>=0&&d.w<S.nt?d.w:-1;
+      if(old){
+        const again=d.j>(old.j||0);if(old.n===n&&!again)return;
+        old.n=n;old.j=d.j;if(again)setTeam(id,S.ph==='lobby'&&w>=0?w:old.t)
+      }
       else{if(P().length>=300)return;
-        S.players[id]={n,t:0};S.players[id].t=-1;
-        setTeam(id,S.pick&&Number.isInteger(d.w)&&d.w>=0&&d.w<S.nt?d.w:small());sfx.join()}
+        S.players[id]={n,t:-1,j:d.j};setTeam(id,w>=0?w:small());sfx.join()}
       save();count();if(S.ph==='lobby')render();
     }else if(k==='r')answer(id,d);
   }
@@ -434,10 +437,10 @@ function host(){
   function rLobby(){
     const hasBot=P().some(([,p])=>p.b);
     $('main').innerHTML=`<div class="lobby"><div><div class="qrbox" id="qrb"></div><p class="url">${esc(joinUrl())}</p>${localWarn()}</div>
-      <div><h1>QRを読み取って参加</h1><p class="lead" style="margin-bottom:20px">スマホのカメラで読み取り、名前を入れるだけ。アプリや登録は不要です。</p>
+      <div><h1>QRを読み取って参加</h1><p class="lead" style="margin-bottom:20px">スマホのカメラで読み取り、${S.pick?'名前を入れて自分のチームを選ぶだけ':'名前を入れるだけ'}。アプリや登録は不要です。</p>
       <div class="teams" style="--n:${S.nt<=4?S.nt:S.nt<=6?3:4}">${used().map((t,i)=>`<section class="team" style="--c:${t[1]}"><h3><span>${t[0]}</span><span class="num">${mem(i).length}人</span></h3><ul>${mem(i).map(([id,p])=>`<li><button data-id="${id}">${esc(p.n)}</button></li>`).join('')}</ul></section>`).join('')}</div>
       <div class="row" style="margin-top:20px;font-size:16px"><span>チーム数</span><button id="tm" aria-label="チームを減らす" ${S.nt<=2?'disabled':''}>−</button><span class="num">${S.nt}</span><button id="tp" aria-label="チームを増やす" ${S.nt>=8?'disabled':''}>＋</button>
-      <button id="shf">シャッフル</button><button id="pk">分け方：${S.pick?'自分で選ぶ（席ごと向き）':'自動で均等'}</button><button id="bot">${hasBot?'仮の参加者を消す':'リハーサル用に仮の参加者を入れる'}</button></div></div></div>
+      ${S.pick?'':'<button id="shf">シャッフル</button>'}<button id="pk">分け方：${S.pick?'自分で選ぶ':'自動で均等'}</button><button id="bot">${hasBot?'仮の参加者を消す':'リハーサル用に仮の参加者を入れる'}</button></div></div></div>
       <div class="foot"><button class="main" id="go">はじめる</button></div>`;
     $('qrb').append(qr());
     const nt=n=>{S.nt=n;for(const[id,p]of P())if(p.t>=n){p.t=-1;setTeam(id,small())}pub();render()};
@@ -551,7 +554,7 @@ function phone(){
       if(me.n||!$('nm')||d.pick!==shownPick||d.nt!==shownNt)render();
     }else if(t.startsWith('/t/')){
       if(d.x){if(d.x>me.j&&me.n){me.n='';me.i=null;save();render()}return}
-      if(Number.isInteger(d.i)&&d.i>=0&&d.i<8&&d.i!==me.i){me.i=d.i;save();if(!st||st.ph!=='play')render();else top()}
+      if(Number.isInteger(d.i)&&d.i>=0&&d.i<8&&d.i!==me.i){const first=me.i===null;me.i=d.i;save();if(first||!st||st.ph!=='play')render();else top()}
     }
   }
   let shownPick,shownNt;
@@ -571,23 +574,28 @@ function phone(){
       if(st.g==='major')t=mine===null?'時間切れ…':R.win.includes(mine)?'多数派でした！':'少数派でした…';
       if(st.g==='match')t=mine===null?'時間切れ…':`あなたの答え「${esc(st.o[mine])}」`;
       if(st.g==='stop')t=mine===null?'止められませんでした…':`あなたは ${mine.toFixed(2)}秒`;
-      M.innerHTML=`<h1>${t}</h1>${card(`${T()[0]}チーム ${R.rk[me.i]}位`,`+${R.pts[me.i]}点`,esc(R.lb[me.i]))}`;
+      M.innerHTML=`<h1>${t}</h1>${card(`${T()[0]}　${R.rk[me.i]}位`,`+${R.pts[me.i]}点`,esc(R.lb[me.i]))}`;
     }else if(st.ph==='final'){
       if(!st.sc)M.innerHTML='<h1>いよいよ結果発表</h1><p>会場の画面を見てください。</p>';
-      else{const k=1+st.sc.filter(x=>x>st.sc[me.i]).length;M.innerHTML=card(`${T()[0]}チーム`,k===1?'優勝！':`${k}位`,`合計 ${st.sc[me.i]}点`)+'<p>おつかれさまでした</p>';if(k===1)confetti()}
-    }else M.innerHTML=card('あなたのチームは',T()[0],'同じチームの人を探してみましょう')+'<p>画面はこのままでお待ちください。</p>';
+      else{const k=1+st.sc.filter(x=>x>st.sc[me.i]).length;M.innerHTML=card(T()[0],k===1?'優勝！':`${k}位`,`合計 ${st.sc[me.i]}点`)+'<p>おつかれさまでした</p>';if(k===1)confetti()}
+    }else{
+      const re=st.ph==='lobby'&&st.pick;
+      M.innerHTML=card('あなたのチームは',T()[0],'同じチームの人を探してみましょう')+'<p>画面はこのままでお待ちください。</p>'+(re?'<button id="re">チームを選び直す</button>':'');
+      if(re)$('re').onclick=()=>{me.n='';me.w=me.i;save();render()};
+    }
   }
   function join(){
     shownPick=st&&st.pick;shownNt=st&&st.nt;
-    const old=$('nm')?$('nm').value:'';
+    const old=$('nm')?$('nm').value:me.last||'';
     M.innerHTML=`<h1>忘年会<br>チーム対抗戦</h1><form id="f" style="display:grid;gap:16px"><label>名前（あだ名でもOK・会場の画面に出ます）<input type="text" id="nm" maxlength="12" autocomplete="nickname" required></label>
       ${shownPick?`<p style="text-align:left">自分のチームを選んでください</p><div class="pick">${TEAMS.slice(0,st.nt).map((t,i)=>`<button type="button" data-t="${i}" style="--c:${t[1]};background:${t[1]}" aria-pressed="${me.w===i}">${t[0]}</button>`).join('')}</div>`:''}<p class="err" id="je" role="alert" hidden></p><button class="main">参加する</button></form>`;
     $('nm').value=old;
     const err=t=>{$('je').textContent=t;$('je').hidden=false};
-    M.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{me.w=+b.dataset.t;M.querySelectorAll('[data-t]').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+    M.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{me.w=+b.dataset.t;$('je').hidden=true;M.querySelectorAll('[data-t]').forEach(x=>x.setAttribute('aria-pressed',x===b))});
     $('f').onsubmit=e=>{e.preventDefault();const n=$('nm').value.trim();if(!n)return err('名前を入れてください');
+      if(!st)return err('会場の画面につないでいます。数秒待って、もう一度押してください');
       if(shownPick&&(me.w===null||me.w>=st.nt))return err('チームを選んでください');
-      me.n=n;me.j=Date.now();save();hello();render()};
+      me.n=me.last=n;me.j=Date.now();me.i=null;save();hello();render()};
   }
   function play(){
     const s=st,g=s.g;
