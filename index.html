@@ -320,8 +320,11 @@ if(ROOM!==null)phone();else host();
 function host(){
   $('host').hidden=false;
   const KEY='nenkai-ice-host-v3';
-  const blank=()=>({room:rid(9),key:rid(16),nt:6,pick:true,players:{},gone:{},sc:Array(8).fill(0),ph:'lobby',g:null,r:0,qi:{},x2:false,res:null,cur:null,shown:false});
-  let S=Object.assign(blank(),{qs:{...DEFAULT_Q},sound:true,url:''},load(KEY)||{});
+  const blank=()=>({room:rid(9),key:rid(16),nt:4,d4:1,pick:true,players:{},gone:{},sc:Array(8).fill(0),ph:'lobby',g:null,r:0,qi:{},x2:false,res:null,cur:null,shown:false});
+  const old=load(KEY);
+  // 6チームが初期設定だった版の保存データは、一度だけ4チームに直す（問題やQRはそのまま）
+  if(old&&!old.d4){old.d4=1;old.nt=4;for(const p of Object.values(old.players||{}))p.t%=4}
+  let S=Object.assign(blank(),{qs:{...DEFAULT_Q},sound:true,url:''},old||{});
   if(S.ph==='play')S.ph='intro';if(['intro','result'].includes(S.ph)&&!GAMES[S.g])S.ph='menu'; // 途中で読み込み直したら、その回は最初から
   soundOn=S.sound;
   let net,last=null,ver=0,ans={},timer=0,goAt=0,botT=[],pipped=0,finT=0;
