@@ -157,8 +157,6 @@ label{display:block;text-align:left}
 <dialog id="dlg"></dialog>
 <canvas id="fx"></canvas>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 'use strict';
 {
@@ -171,6 +169,23 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const ABC='ABCD';
+
+/* ---------- 外部の部品 ----------
+   読み込みに失敗したら別の配信元に切り替え、読めるまで繰り返す（スリープや電波の悪い会場でも自動で直る） */
+const LIBS={
+  mqtt:['https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js','https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js'],
+  QRCode:['https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js','https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js']
+};
+const libs={};
+const need=name=>libs[name]=libs[name]||new Promise(ok=>{
+  let i=0;
+  (function go(){
+    const e=document.createElement('script');let over=false;
+    const end=()=>{if(window[name])return ok();if(over)return;over=true;clearTimeout(t);i++;setTimeout(go,i%LIBS[name].length?0:3000)};
+    const t=setTimeout(end,10000);
+    e.onload=e.onerror=end;e.src=LIBS[name][i%LIBS[name].length];document.head.append(e);
+  })();
+});
 
 /* ---------- チームと種目 ---------- */
 const TEAMS=['#f0604a','#5aa5ee','#7cc44a','#f2c230','#b08af0','#f59240','#f58fb0','#f4f1e8'].map((c,i)=>['チーム'+(i+1),c]);
@@ -286,7 +301,10 @@ class Net{
     this.base='nenkai-ice/'+room;this.cs=[];
     this.key=crypto.subtle.importKey('raw',ub64(key),'AES-GCM',false,['encrypt','decrypt']);
     this.key.catch(()=>{});
-    if(!window.mqtt){onChange(false);return}
+    const late=setTimeout(()=>{if(!this.done)onChange(false)},5000); // 部品の読み込みが遅いとき
+    need('mqtt').then(()=>{clearTimeout(late);if(!this.done)this.start(subs,onMsg,onUp,onChange)});
+  }
+  start(subs,onMsg,onUp,onChange){
     for(const u of BROKERS){
       let c;try{c=mqtt.connect(u,{reconnectPeriod:3000,connectTimeout:10000,keepalive:30,queueQoSZero:false})}catch(e){continue}
       this.cs.push(c);
@@ -439,9 +457,9 @@ function host(){
   let qrEl,qrFor='';
   function qr(){
     const u=joinUrl();
-    if(qrFor!==u){qrEl=document.createElement('div');
-      if(window.QRCode){new QRCode(qrEl,{text:u,width:640,height:640,correctLevel:QRCode.CorrectLevel.M});qrEl.removeAttribute('title');qrFor=u}
-      else qrEl.textContent='QRコードの部品を読み込めませんでした。ネット接続を確認して、ページを読み込み直してください。'}
+    if(qrFor!==u){const el=qrEl=document.createElement('div');qrFor=u;
+      const draw=()=>{el.textContent='';new QRCode(el,{text:u,width:640,height:640,correctLevel:QRCode.CorrectLevel.M});el.removeAttribute('title')};
+      if(window.QRCode)draw();else{el.textContent='QRコードを準備しています。出ないときは、ネット接続を確認してください。';need('QRCode').then(draw)}}
     return qrEl;
   }
   const localWarn=()=>isLocal()?'<p class="warn">このパソコンの中だけで開いています。スマホから参加するには、GitHub Pages などに公開したページを開いてください。</p>':'';
@@ -543,6 +561,7 @@ function host(){
     $('qd').onclick=()=>{for(const g in F)$('q-'+g).value=DEFAULT_Q[g]};
   };
   $('bs').onclick=()=>{soundOn=S.sound=!S.sound;save();$('bs').textContent=S.sound?'音 オン':'音 オフ'};
+  $('bf').hidden=!document.documentElement.requestFullscreen; // 対応していない端末では出さない
   $('bf').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen().catch(()=>{})};
   $('br').onclick=()=>{
     modal(`<h2>リセット</h2><p style="margin:12px 0">得点だけを0に戻すか、参加者も消して新しい部屋を作るかを選べます。新しい部屋ではQRコードが変わります。編集した問題は残ります。</p><div class="row"><button id="r1">得点を0にする</button><button id="r2">新しい部屋を作る</button><button data-x>やめる</button></div>`);
